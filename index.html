@@ -35,10 +35,18 @@
                     font-size: 14px; text-shadow: 0 1px 3px #000; }
         .cam-placeholder { color: #adb5bd; text-align: center; padding: 60px 16px; }
         #grafico { width: 100%; height: 70px; background: #111; border-radius: 8px; display: block; }
-        .big-count { font-size: 2.6rem; font-weight: bold; line-height: 1; }
+
         .estado { font-weight: 600; text-align: center; margin: 8px 0; }
         .live-box { background: #f8f9fa; border-radius: 10px; padding: 12px; text-align: center; }
         .live-box small { color: #6c757d; }
+        .barra-cam { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1040; background: #0d0d0e; color: #fff;
+                     padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 12px rgba(0,0,0,0.3); }
+        .barra-cam .datos { display: flex; justify-content: space-around; text-align: center; margin-bottom: 8px; }
+        .barra-cam small { color: #adb5bd; font-size: 12px; }
+        .barra-cam .num { font-size: 1.5rem; font-weight: bold; line-height: 1.1; }
+        .barra-cam .btn { width: 100%; font-size: 1.25rem; font-weight: bold; padding: 14px; }
+        body.con-barra { padding-bottom: 150px; }
+        .cam-wrap.activa { cursor: pointer; }
     </style>
 </head>
 <body class="container mt-4 mb-5">
@@ -118,7 +126,7 @@
 
             <!-- Modo cámara -->
             <div id="modoCam">
-                <div class="cam-wrap" id="camWrap">
+                <div class="cam-wrap" id="camWrap" onclick="tocarCamara()">
                     <div class="cam-placeholder" id="camPlaceholder">Tocá "Activar cámara" y apuntá al LED de pulsos del medidor.</div>
                     <video id="video" playsinline muted autoplay style="display:none"></video>
                     <div class="cam-box" id="camBox" style="display:none"></div>
@@ -132,18 +140,7 @@
                     <p class="estado" id="estadoLed">Buscando el LED…</p>
                 </div>
 
-                <div class="live-box mb-3" id="liveBox" style="display:none">
-                    <div class="row">
-                        <div class="col-4"><small>Pulsos</small><div class="big-count" id="liveN">0</div></div>
-                        <div class="col-4"><small>Tiempo (s)</small><div class="big-count" id="liveT">0.0</div></div>
-                        <div class="col-4"><small>Error</small><div class="big-count" id="liveE">–</div></div>
-                    </div>
-                </div>
-
-                <div class="btn-container">
-                    <button type="button" class="btn btn-dark" id="btnCam" onclick="toggleCamara()">Activar cámara</button>
-                    <button type="button" class="btn btn-success" id="btnMedir" onclick="toggleMedicion()" disabled>Iniciar medición</button>
-                </div>
+                <button type="button" class="btn btn-dark w-100" id="btnCam" onclick="toggleCamara()">Activar cámara</button>
                 <p id="camError" class="msg-error mt-2"></p>
             </div>
 
@@ -160,6 +157,16 @@
                 <button type="button" class="btn btn-primary w-100" onclick="calcularManual()">Calcular</button>
             </div>
         </div>
+    </div>
+
+    <!-- Barra fija mientras la cámara está activa -->
+    <div class="barra-cam" id="barraCam" style="display:none">
+        <div class="datos">
+            <div><small>Pulsos</small><div class="num" id="liveN">–</div></div>
+            <div><small>Tiempo (s)</small><div class="num" id="liveT">–</div></div>
+            <div><small>Error</small><div class="num" id="liveE">–</div></div>
+        </div>
+        <button type="button" class="btn btn-success" id="btnMedir" onclick="toggleMedicion()">Iniciar medición</button>
     </div>
 
     <!-- Modal de Resultados -->
@@ -353,7 +360,11 @@
             ["video", "camBox", "camHint"].forEach(id => $(id).style.display = "");
             $("ajustes").style.display = "";
             $("btnCam").textContent = "Apagar cámara";
-            $("btnMedir").disabled = false;
+            $("barraCam").style.display = "";
+            document.body.classList.add("con-barra");
+            $("camWrap").classList.add("activa");
+            $("camHint").textContent = "Tocá la imagen o el botón de abajo para medir";
+            setTimeout(() => $("camWrap").scrollIntoView({ behavior: "smooth", block: "start" }), 300);
             base = pico = null; historial.length = 0;
             ajustarBox();
             try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
@@ -368,7 +379,9 @@
             $("camPlaceholder").style.display = "";
             $("ajustes").style.display = "none";
             $("btnCam").textContent = "Activar cámara";
-            $("btnMedir").disabled = true;
+            $("barraCam").style.display = "none";
+            document.body.classList.remove("con-barra");
+            $("camWrap").classList.remove("activa");
             if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
         }
 
@@ -461,15 +474,16 @@
         }
 
         function toggleMedicion() { midiendo ? cancelarMedicion() : iniciarMedicion(); }
+        function tocarCamara() { if (stream) toggleMedicion(); }
 
         function iniciarMedicion() {
             $("camError").textContent = "";
             const N = num("pulsos"), K = num("k"), r = leerFases();
-            if (!(N >= 1) || !Number.isInteger(N)) { $("camError").textContent = "Poné una cantidad entera de pulsos a medir (por ejemplo 10)."; return; }
-            if (!(K > 0)) { $("camError").textContent = "Ingresá la constante del medidor."; return; }
-            if (r.error) { $("camError").textContent = r.error; return; }
+            const avisar = m => { $("camError").textContent = m; $("camHint").textContent = "⚠ " + m; };
+            if (!(N >= 1) || !Number.isInteger(N)) { avisar("Poné una cantidad entera de pulsos a medir (por ejemplo 10)."); return; }
+            if (!(K > 0)) { avisar("Ingresá la constante del medidor."); return; }
+            if (r.error) { avisar(r.error); return; }
             objetivo = N; pulsosT = []; midiendo = true;
-            $("liveBox").style.display = "";
             $("liveN").textContent = `0/${objetivo}`;
             $("liveT").textContent = "0.0";
             $("liveE").textContent = "–";
@@ -482,7 +496,7 @@
             midiendo = false;
             $("btnMedir").textContent = "Iniciar medición";
             $("btnMedir").className = "btn btn-success";
-            $("camHint").textContent = "Poné el LED dentro del recuadro";
+            $("camHint").textContent = "Tocá la imagen o el botón de abajo para medir";
         }
 
         function terminarMedicion() {
