@@ -215,6 +215,7 @@ button,input{font:inherit;color:inherit}
 .fR .fase-tag{background:var(--rojo)} .fS .fase-tag{background:var(--carbon)} .fT .fase-tag{background:var(--gris)}
 .info{display:flex;gap:10px;align-items:center;background:#fff5f6;color:var(--rojo2);border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600;margin-top:14px}
 .info:empty{display:none}
+.info.alerta{background:#fff7e0;color:#7a5600}
 
 /* Selector de modo */
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--fondo);border-radius:14px;padding:4px;margin-bottom:16px}
@@ -528,14 +529,36 @@ function leerFases() {
   return { fases, Preal };
 }
 
+// Aviso sobre la caída de tensión: con carga conectada la tensión baja,
+// y un 1 % de error en la tensión es un 1 % de error en el resultado.
+const NOMINALES = [220, 230, 240];
+const I_AVISO = 8;   // A: por encima de esta corriente se muestra el aviso
 function mostrarPotenciaEsperada() {
-  const r = leerFases(), K = num("k");
-  if (r.error || !(K > 0)) {
-    $("infoPotencia").textContent = tipo === "mono" ? "" : "Si una fase no tiene carga, poné corriente 0.";
+  const el = $("infoPotencia");
+  const letras = tipo === "mono" ? ["R"] : ["R", "S", "T"];
+  const fases = letras.map(f => ({ f, V: num("v" + f), I: num("i" + f) }));
+  const conCarga = fases.filter(x => x.I > I_AVISO && x.V > 0);
+  el.classList.remove("alerta");
+  if (!conCarga.length) {
+    const sinDatos = fases.every(x => isNaN(x.I));
+    el.textContent = tipo === "tri" && sinDatos ? "Si una fase no tiene carga, poné corriente 0." : "";
     return;
   }
-  const seg = 3600 / (K * r.Preal);
-  $("infoPotencia").textContent = `Potencia${tipo === "mono" ? "" : " total"} ${r.Preal.toFixed(3)} kW · el LED debería parpadear cada ${seg.toFixed(2)} s`;
+  const Imax = Math.max(...conCarga.map(x => x.I));
+  const Vref = conCarga[0].V;
+  const unPct = (Vref / 100).toFixed(1).replace(".", ",");
+  const Itxt = String(Imax).replace(".", ",");
+  const nominales = conCarga.filter(x => NOMINALES.includes(x.V));
+  let txt;
+  if (nominales.length) {
+    const cual = tipo === "mono" ? "" : ` en la fase ${nominales.map(x => x.f).join(", ")}`;
+    txt = `⚠ ${nominales[0].V}\u00A0V${cual} parece la tensión nominal. Con ${Itxt}\u00A0A conectados la tensión baja: cargá la que marque el multímetro en bornes del medidor durante la prueba.`;
+    el.classList.add("alerta");
+  } else {
+    txt = `Con ${Itxt}\u00A0A la tensión baja por la carga: medila en bornes del medidor con la carga conectada${tipo === "mono" ? "" : ", fase por fase"}.`;
+  }
+  txt += ` Cada ${unPct}\u00A0V de diferencia (1\u00A0%) cambia el resultado en 1\u00A0%.`;
+  el.textContent = txt;
 }
 document.querySelectorAll("input").forEach(el => el.addEventListener("input", mostrarPotenciaEsperada));
 
