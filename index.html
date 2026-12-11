@@ -270,11 +270,25 @@ body.con-barra .wrap{padding-bottom:170px}
 .gauge{width:100%;max-width:320px;display:block;margin:4px auto 0}
 .gauge .aguja{transform-origin:110px 110px;transition:transform 1s cubic-bezier(.2,.9,.3,1.15)}
 .res-num{text-align:center;font-size:48px;font-weight:800;letter-spacing:-.02em;line-height:1;margin-top:-6px}
-.res-num.ok{color:var(--verde)} .res-num.mal{color:var(--rojo)}
+.res-num.ok{color:var(--verde)} .res-num.mal{color:var(--rojo)} .res-num.cerca{color:var(--ambar)}
 .veredicto{display:flex;align-items:center;justify-content:center;gap:8px;margin:12px auto 16px;padding:10px 14px;border-radius:12px;font-weight:700;font-size:15px;text-align:center}
-.veredicto.ok{background:#e8f6ee;color:#157a41} .veredicto.mal{background:#fdecee;color:#a50e26}
+.veredicto.ok{background:#e8f6ee;color:#157a41} .veredicto.mal{background:#fdecee;color:#a50e26} .veredicto.cerca{background:#fff7e0;color:#7a5600}
 .aviso{background:#fff7e0;color:#7a5600;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:600;margin-bottom:14px}
 .aviso:empty{display:none}
+.decision{border:1.5px solid var(--linea);border-radius:16px;padding:14px;margin-bottom:16px}
+.dec-tit{display:block;font-size:12px;font-weight:700;color:var(--gris);margin-bottom:4px}
+.dec-preg{font-size:16px;font-weight:800;margin:0 0 10px}
+.dec-op{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dec-op .btn{height:auto;min-height:52px;padding:8px;flex-direction:column;gap:0;font-size:15px;border:2px solid transparent}
+.dec-op .btn small{font-size:11px;font-weight:600;color:var(--gris)}
+.dec-op .btn small:empty{display:none}
+.dec-op .btn.sel{border-color:var(--negro);background:#fff}
+.dec-res{margin-top:12px;border-radius:12px;padding:12px 14px;color:#fff}
+.dec-res:empty{display:none}
+.dec-res .camino{display:block;font-size:12px;font-weight:600;opacity:.85;margin-bottom:4px}
+.dec-res b{display:block;font-size:20px;font-weight:800;letter-spacing:.01em;line-height:1.2}
+.dec-res.verde{background:var(--verde)} .dec-res.rojo{background:linear-gradient(135deg,var(--rojo),var(--rojo2))}
+.dec-res.oscuro{background:var(--negro)} .dec-res.ambar{background:#b57a00}
 .tabla{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:12px;font-variant-numeric:tabular-nums}
 .tabla th{color:var(--gris);font-weight:600;font-size:12px;text-align:right;padding:6px 4px;border-bottom:1px solid var(--linea)}
 .tabla td{text-align:right;padding:8px 4px;border-bottom:1px solid var(--linea);font-weight:600}
@@ -425,11 +439,14 @@ body.con-barra .wrap{padding-bottom:170px}
     </div>
 
     <svg class="gauge" viewBox="0 0 220 130">
-      <path d="M20 110 A90 90 0 0 1 47.6 45.0" fill="none" stroke="#f3c4cb" stroke-width="16"/>
-      <path d="M47.6 45.0 A90 90 0 0 1 172.4 45.0" fill="none" stroke="#bfe6cf" stroke-width="16"/>
-      <path d="M172.4 45.0 A90 90 0 0 1 200 110" fill="none" stroke="#f3c4cb" stroke-width="16"/>
+      <path d="M20.0 110.0 A90 90 0 0 1 41.1 52.1" fill="none" stroke="#f3c4cb" stroke-width="16"/>
+      <path d="M41.1 52.1 A90 90 0 0 1 65.0 32.1" fill="none" stroke="#fde7b0" stroke-width="16"/>
+      <path d="M65.0 32.1 A90 90 0 0 1 155.0 32.1" fill="none" stroke="#bfe6cf" stroke-width="16"/>
+      <path d="M155.0 32.1 A90 90 0 0 1 178.9 52.1" fill="none" stroke="#fde7b0" stroke-width="16"/>
+      <path d="M178.9 52.1 A90 90 0 0 1 200.0 110.0" fill="none" stroke="#f3c4cb" stroke-width="16"/>
+      <path d="M48.7 58.6 L33.4 45.7" stroke="#fff" stroke-width="2"/><path d="M70.0 40.7 L60.0 23.4" stroke="#fff" stroke-width="2"/><path d="M150.0 40.7 L160.0 23.4" stroke="#fff" stroke-width="2"/><path d="M171.3 58.6 L186.6 45.7" stroke="#fff" stroke-width="2"/>
       <g font-size="10" font-weight="700" fill="#8a8b8e" text-anchor="middle" font-family="Manrope,sans-serif">
-        <text x="20" y="126">−10</text><text x="44" y="36">−5</text><text x="110" y="12">0</text><text x="176" y="36">+5</text><text x="200" y="126">+10</text>
+        <text x="30.3" y="46.7">−10</text><text x="58.0" y="23.4">−5</text><text x="110.0" y="9.5">0</text><text x="162.0" y="23.4">+5</text><text x="189.7" y="46.7">+10</text><text x="20" y="126">−99</text><text x="200" y="126">+99</text>
       </g>
       <g class="aguja" id="aguja"><path d="M110 110 L110 32" stroke="#141416" stroke-width="4" stroke-linecap="round"/></g>
       <circle cx="110" cy="110" r="9" fill="#141416"/><circle cx="110" cy="110" r="3.5" fill="#fff"/>
@@ -437,6 +454,19 @@ body.con-barra .wrap{padding-bottom:170px}
     <div class="res-num" id="resNum"><span id="resultado"></span>%</div>
     <div class="veredicto" id="resMsg"></div>
     <div class="aviso" id="resAviso"></div>
+
+    <!-- Árbol de decisiones (instructivo Estudio con ECAMEC) -->
+    <div class="decision" id="decision">
+      <span class="dec-tit" id="decCamino"></span>
+      <div id="decPregunta">
+        <p class="dec-preg" id="decPreg">¿Cómo están el precinto y la carcasa?</p>
+        <div class="dec-op">
+          <button type="button" class="btn btn-light" id="decSanos" onclick="decidir('sanos')"><span id="decSanosTxt">Sanos</span><small id="decSanosSub"></small></button>
+          <button type="button" class="btn btn-light" id="decDan" onclick="decidir('danados')"><span id="decDanTxt">Dañados</span><small id="decDanSub">precinto o carcasa</small></button>
+        </div>
+      </div>
+      <div class="dec-res" id="decRes"></div>
+    </div>
 
     <table class="tabla">
       <thead><tr><th>Fase</th><th>V</th><th>A</th><th>Cos φ</th><th>kW</th></tr></thead>
@@ -457,7 +487,7 @@ body.con-barra .wrap{padding-bottom:170px}
 <script>
 {
 const TOLERANCIA = 5;       // % aceptado (+/-)
-const TIEMPO_MINIMO = 30;   // s, aviso en modo manual
+const CERCANO = 10;        // %: entre la tolerancia y este valor se considera "cerca del rango"
 const CONTRASTE_MIN = 18;   // diferencia mínima de brillo LED encendido/apagado (0-255)
 const SEPARACION_MIN = 80;  // ms mínimos entre dos pulsos
 
@@ -571,7 +601,10 @@ function mostrarResultado(N, T, metodo, aviso) {
 
   const Pmedida = (3600 * N) / (K * T);
   const resultado = (Pmedida - r.Preal) / r.Preal * 100;
-  const ok = Math.abs(resultado) <= TOLERANCIA;
+  const abs = Math.abs(resultado);
+  const ok = abs <= TOLERANCIA;
+  const cerca = !ok && abs <= CERCANO;
+  const clase = ok ? "ok" : (cerca ? "cerca" : "mal");
 
   $("tablaFases").innerHTML = r.fases.map(f =>
     `<tr><td>${tipo === "mono" ? "L" : f.nombre}</td><td>${f.V}</td><td>${f.I}</td><td>${f.C}</td><td>${f.P.toFixed(3)}</td></tr>`).join("");
@@ -582,23 +615,75 @@ function mostrarResultado(N, T, metodo, aviso) {
   $("resPr").textContent = r.Preal.toFixed(3);
   $("resPm").textContent = Pmedida.toFixed(3);
   $("resultado").textContent = (resultado > 0 ? "+" : "") + resultado.toFixed(2);
-  $("resNum").className = "res-num " + (ok ? "ok" : "mal");
+  $("resNum").className = "res-num " + clase;
 
   const msg = $("resMsg");
-  msg.className = "veredicto " + (ok ? "ok" : "mal");
+  msg.className = "veredicto " + clase;
   msg.textContent = ok
     ? `✓ Medidor dentro de tolerancia (±${TOLERANCIA}%)`
-    : "¡ALERTA! Falla en el equipo, el resultado está fuera del rango aceptable.";
-  $("resAviso").textContent = aviso || "";
+    : cerca
+      ? `Fuera de tolerancia por poco (±${TOLERANCIA}%)`
+      : "¡ALERTA! Falla en el equipo, el resultado está fuera del rango aceptable.";
 
-  // Aguja: −10 % a +10 % recorre de −90° a +90°
-  const ang = Math.max(-10, Math.min(10, resultado)) / 10 * 90;
+  // Cerca del rango aceptable: puede ser un error en los datos cargados
+  const avisos = [];
+  if (cerca) avisos.push("Revisá la tensión y la corriente cargadas (medidas en bornes, con la carga conectada) y repetí la prueba antes de dar el medidor por fallado.");
+  if (aviso) avisos.push(aviso);
+  $("resAviso").textContent = avisos.join(" ");
+  prepararDecision(resultado < 0 ? "-" : "+", ok);
+
+  // Aguja: ±5 % ocupa 30°, de 5 a 10 % otros 20°, de 10 a 99 % los últimos 40°
+  const a = Math.min(abs, 99);
+  const grados = a <= TOLERANCIA ? a / TOLERANCIA * 30 : a <= CERCANO ? 30 + (a - TOLERANCIA) / (CERCANO - TOLERANCIA) * 20 : 50 + (a - CERCANO) / (99 - CERCANO) * 40;
+  const ang = Math.sign(resultado) * grados;
   $("aguja").style.transform = "rotate(-90deg)";
   $("resultadoModal").classList.add("on");
   requestAnimationFrame(() => requestAnimationFrame(() => { $("aguja").style.transform = `rotate(${ang}deg)`; }));
   return "";
 }
 function cerrarResultado() { $("resultadoModal").classList.remove("on"); }
+
+/* ---------- Árbol de decisiones ---------- */
+let decEstado = null;
+function prepararDecision(signo, dentro) {
+  decEstado = { signo, dentro };
+  $("decCamino").textContent = `Resultado ${signo === "-" ? "−" : "+"} · ${dentro ? "dentro del rango" : "fuera del rango"}`;
+  $("decRes").textContent = ""; $("decRes").className = "dec-res";
+  ["decSanos", "decDan"].forEach(id => $(id).classList.remove("sel"));
+  // Dentro del rango solo importa la carcasa: un precinto roto solo no es motivo de cambio
+  $("decPreg").textContent = dentro ? "¿Cómo está la carcasa del medidor?" : "¿Cómo están el precinto y la carcasa?";
+  $("decSanosTxt").textContent = dentro ? "Sana" : "Sanos";
+  $("decSanosSub").textContent = dentro ? "aunque el precinto esté roto" : "";
+  $("decDanTxt").textContent = dentro ? "Rota" : "Dañados";
+  $("decDanSub").textContent = dentro ? "carcasa entera dañada" : "precinto o carcasa";
+  // Resultado + fuera del rango: siempre laboratorio, sin importar el precinto
+  if (signo === "+" && !dentro) {
+    $("decPregunta").style.display = "none";
+    mostrarDecision("Precinto o carcasa sanos o dañados", "SOLICITAR LABORATORIO IM", "rojo");
+  } else {
+    $("decPregunta").style.display = "";
+  }
+}
+function decidir(estado) {
+  if (!decEstado) return;
+  $("decSanos").classList.toggle("sel", estado === "sanos");
+  $("decDan").classList.toggle("sel", estado === "danados");
+  const { signo, dentro } = decEstado;
+  if (dentro) {
+    if (estado === "sanos") mostrarDecision("Carcasa sana", "MEDIDOR EN CORRECTO FUNCIONAMIENTO", "verde");
+    else mostrarDecision("Carcasa rota", "SOLICITAR CAMBIO DE MEDIDOR", "oscuro");
+  } else if (signo === "-") {
+    if (estado === "sanos") mostrarDecision("Precinto o carcasa sanos", "SOLICITAR REINSPECCIÓN II", "ambar");
+    else mostrarDecision("Precinto o carcasa dañada", "SE DETERMINA FRAUDE", "rojo");
+  }
+}
+function mostrarDecision(camino, accion, color) {
+  const el = $("decRes");
+  el.className = "dec-res " + color;
+  el.innerHTML = `<span class="camino"></span><b></b>`;
+  el.querySelector(".camino").textContent = camino + " →";
+  el.querySelector("b").textContent = accion;
+}
 
 /* ---------- Pestañas ---------- */
 function modo(m) {
@@ -640,8 +725,7 @@ function calcularManual() {
   const N = num("pulsos"), T = num("t");
   if (!(N > 0)) { err.textContent = "Ingresá la cantidad de pulsos."; return; }
   if (!(T > 0)) { err.textContent = "Tomá el tiempo con el cronómetro."; return; }
-  const aviso = T < TIEMPO_MINIMO ? `Prueba de menos de ${TIEMPO_MINIMO} s: el error de tomar el tiempo a mano pesa más.` : "";
-  err.textContent = mostrarResultado(N, T, "Cronómetro manual", aviso);
+  err.textContent = mostrarResultado(N, T, "Cronómetro manual", "");
 }
 
 /* ---------- Modo cámara ---------- */
@@ -873,7 +957,7 @@ function dibujar(umbral, contraste) {
 
 // Funciones usadas desde los botones
 Object.assign(window, { elegirTipo, cambiarTipo, toggleEquilibrado, sincronizar, modo, toggleTimer, resetTimer,
-  calcularManual, toggleCamara, ajustarBox, toggleMedicion, tocarCamara, cerrarResultado });
+  calcularManual, toggleCamara, ajustarBox, toggleMedicion, tocarCamara, cerrarResultado, decidir });
 }
 </script>
 </body>
