@@ -259,6 +259,9 @@ button,input{font:inherit;color:inherit}
 .rango{width:100%;accent-color:var(--rojo)}
 .lbl-mini{font-size:13px;font-weight:600;color:var(--carbon)}
 #grafico{width:100%;height:64px;background:#0f0f11;border-radius:12px;display:block;margin-top:8px}
+.seg-mini{margin-bottom:10px}.seg-mini button{height:36px;font-size:14px}
+.tip{font-size:13px;color:var(--gris);background:var(--fondo);border-radius:10px;padding:8px 10px;margin:8px 0 12px;line-height:1.4}
+.cam-box.ignorado{border-color:#9a9b9e;background:rgba(255,255,255,.12)}
 .estado{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:14px;margin:10px 0 4px}
 
 .crono{font-size:44px;font-weight:800;text-align:center;letter-spacing:-.02em;margin:6px 0 14px;font-variant-numeric:tabular-nums}
@@ -407,10 +410,15 @@ body.con-barra .wrap{padding-bottom:170px}
         </div>
 
         <div id="ajustes" style="display:none">
+          <div class="seg seg-mini">
+            <button type="button" id="ledRojo" class="on" onclick="colorLed('rojo')">LED rojo</button>
+            <button type="button" id="ledOtro" onclick="colorLed('otro')">Otro color</button>
+          </div>
           <label class="lbl-mini" for="tamBox">Tamaño del recuadro</label>
           <input type="range" class="rango" id="tamBox" min="6" max="40" value="16" oninput="ajustarBox()">
           <canvas id="grafico"></canvas>
           <p class="estado" id="estadoLed"><svg class="ico rodando"><use href="#rueda"/></svg>Buscando el LED…</p>
+          <p class="tip">Para evitar falsos pulsos: achicá el recuadro hasta que quede solo el LED y hacé sombra con la mano, o apoyá un tubo oscuro (por ejemplo un rollo de cartón) entre el celular y el LED.</p>
         </div>
 
         <button type="button" class="btn btn-dark" id="btnCam" onclick="toggleCamara()">Activar cámara</button>
@@ -504,6 +512,9 @@ const TOLERANCIA = 5;       // % aceptado (+/-)
 const CERCANO = 10;        // %: entre la tolerancia y este valor se considera "cerca del rango"
 const CONTRASTE_MIN = 18;   // diferencia mínima de brillo LED encendido/apagado (0-255)
 const SEPARACION_MIN = 80;  // ms mínimos entre dos pulsos
+const DURACION_MAX = 350;   // ms: un destello del LED dura menos que esto; si dura más es un cambio de luz
+const LUZ_INESTABLE = 8;    // cambio de brillo del alrededor por cuadro que se considera "cambio de luz"
+const FRACCION_PERIODO = 0.5; // un pulso que llega antes del 50 % del tiempo esperado se ignora
 
 const $ = id => document.getElementById(id);
 let tipo = null;   // "mono" o "tri"
@@ -746,6 +757,10 @@ function calcularManual() {
 let stream = null, track = null, wakeLock = null;
 let midiendo = false, pulsosT = [], objetivo = 0;
 let base = null, pico = null, ledOn = false, ultimoPulso = -1e9, lastMediaTime = -1;
+let picoAntes = 0, baseAntes = 0, tOn = 0, perturbado = false, entornoProm = null, ignorados = 0, avisoIgnorado = 0;
+const ritmo = [];   // últimos intervalos entre pulsos aceptados (ms)
+let ledColor = "rojo";
+try { ledColor = localStorage.getItem("rowing_led_color") || "rojo"; } catch (e) {}
 const historial = [];
 const lienzo = document.createElement("canvas");
 const ctx = lienzo.getContext("2d", { willReadFrequently: true });
@@ -772,6 +787,14 @@ async function toggleCamara() {
     return;
   }
   track = stream.getVideoTracks()[0];
+  // Si el celular lo permite, bajamos la exposición: el fondo se oscurece y el LED resalta
+  try {
+    const c = track.getCapabilities ? track.getCapabilities() : {};
+    if (c.exposureCompensation) {
+      const ec = c.exposureCompensation;
+      await track.applyConstraints({ advanced: [{ exposureCompensation: ec.min + (ec.max - ec.min) * 0.25 }] });
+    }
+  } catch (e) {}
   video.srcObject = stream;
   await video.play().catch(() => {});
   $("camPlaceholder").style.display = "none";
@@ -784,7 +807,8 @@ async function toggleCamara() {
   $("camWrap").classList.add("activa");
   $("camHint").textContent = "Tocá la imagen o el botón de abajo para medir";
   setTimeout(() => $("camWrap").scrollIntoView({ behavior: "smooth", block: "start" }), 300);
-  base = pico = null; historial.length = 0; ultimoEstado = "";
+  reiniciarDetector();
+  colorLed(ledColor);
   ajustarBox();
   try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
   loop();
@@ -820,42 +844,97 @@ function loop() {
   }
 }
 
-// Brillo del LED dentro del recuadro: promedio del 10% de píxeles más brillantes
-function medirBrillo() {
+function reiniciarDetector() {
+  base = pico = null; ledOn = false; entornoProm = null; historial.length = 0; ultimoEstado = ""; ritmo.length = 0; ultimoPulso = -1e9;
+}
+
+function colorLed(c) {
+  ledColor = c;
+  try { localStorage.setItem("rowing_led_color", c); } catch (e) {}
+  $("ledRojo").classList.toggle("on", c === "rojo");
+  $("ledOtro").classList.toggle("on", c !== "rojo");
+  reiniciarDetector();
+}
+
+// Mide el LED: compara el centro del recuadro con el alrededor.
+// s       = cuánto más "LED" hay en el centro que alrededor (un cambio de luz general se cancela)
+// entorno = brillo del alrededor (sirve para detectar cambios de luz ambiente)
+function medirLed() {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) return null;
   const lado = vw * $("tamBox").value / 100;
-  const sx = (vw - lado) / 2, sy = (vh - lado) / 2, S = 32;
+  const L = Math.min(lado * 2.2, vw, vh);            // zona con el alrededor incluido
+  const S = 48, c0 = Math.round(S / 2 * (1 - lado / L)), c1 = S - c0;
   lienzo.width = lienzo.height = S;
-  ctx.drawImage(video, sx, sy, lado, lado, 0, 0, S, S);
+  ctx.drawImage(video, (vw - L) / 2, (vh - L) / 2, L, L, 0, 0, S, S);
   const d = ctx.getImageData(0, 0, S, S).data;
-  const vals = new Array(S * S);
-  for (let i = 0, j = 0; i < d.length; i += 4, j++) vals[j] = Math.max(d[i], d[i + 1], d[i + 2]);
-  vals.sort((a, b) => b - a);
-  const n = Math.max(1, Math.floor(vals.length * 0.1));
-  let suma = 0;
-  for (let i = 0; i < n; i++) suma += vals[i];
-  return suma / n;
+  const rojo = ledColor === "rojo";
+  const centro = [];
+  let sumAlr = 0, nAlr = 0, sumEnt = 0;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = (y * S + x) * 4, R = d[i], G = d[i + 1], B = d[i + 2];
+    // LED rojo: solo cuenta lo rojo (la luz blanca tiene R≈G≈B y da casi 0)
+    const val = rojo ? Math.max(0, R - (G + B) / 2) : Math.max(R, G, B);
+    if (x >= c0 && x < c1 && y >= c0 && y < c1) centro.push(val);
+    else { sumAlr += val; sumEnt += (R + G + B) / 3; nAlr++; }
+  }
+  centro.sort((a, b) => b - a);
+  const n = Math.max(1, Math.floor(centro.length * 0.1));
+  let sc = 0; for (let i = 0; i < n; i++) sc += centro[i];
+  const alr = nAlr ? sumAlr / nAlr : 0;
+  return { s: Math.max(0, sc / n - alr), entorno: nAlr ? sumEnt / nAlr : 0 };
+}
+
+// Tiempo mínimo entre pulsos según la carga cargada (la mitad del esperado)
+function separacionMinima() {
+  const r = leerFases(), K = num("k");
+  if (r.error || !(K > 0)) return SEPARACION_MIN;
+  return Math.max(SEPARACION_MIN, FRACCION_PERIODO * 3600000 / (K * r.Preal));
 }
 
 function procesarCuadro(t, mediaTime) {
   if (mediaTime === lastMediaTime) return;   // cuadro repetido
   lastMediaTime = mediaTime;
-  const v = medirBrillo();
-  if (v === null) return;
+  const m = medirLed();
+  if (m === null) return;
+  const v = m.s;
+
+  // Cambios de luz ambiente: el alrededor salta de una imagen a la siguiente
+  if (entornoProm === null) entornoProm = m.entorno;
+  const inestable = Math.abs(m.entorno - entornoProm) > LUZ_INESTABLE;
+  entornoProm = m.entorno;
 
   // Nivel apagado (base) y encendido (pico) que se adaptan solos
   if (base === null) { base = pico = v; }
-  if (v < base) base = v; else base += (v - base) * 0.01;
+  const picoPrevio = pico, basePrevio = base;
+  // Mientras hay un destello la base no sube (salvo que dure demasiado: entonces es luz ambiente)
+  if (v < base) base = v; else if (!ledOn) base += (v - base) * 0.01; else if (t - tOn > DURACION_MAX) base += (v - base) * 0.08;
   if (v > pico) pico = v; else pico -= (pico - base) * 0.003;
   const contraste = pico - base;
   const umbralOn = base + contraste * 0.6, umbralOff = base + contraste * 0.35;
 
-  if (!ledOn && contraste >= CONTRASTE_MIN && v > umbralOn && t - ultimoPulso > SEPARACION_MIN) {
-    ledOn = true; ultimoPulso = t;
-    onPulso(t);
-  } else if (ledOn && v < umbralOff) {
-    ledOn = false;
+  if (!ledOn && contraste >= CONTRASTE_MIN && v > umbralOn) {
+    ledOn = true; tOn = t; perturbado = inestable; picoAntes = picoPrevio; baseAntes = basePrevio;
+  } else if (ledOn) {
+    if (inestable) perturbado = true;
+    if (v < umbralOff) {
+      ledOn = false;
+      // Se valida al apagarse: corto, sin cambio de luz y no demasiado pronto
+      const dur = t - tOn, intervalo = tOn - ultimoPulso;
+      // Si coincide con un cambio de luz, se acepta solo si llega justo al ritmo del LED
+      const ref = ritmo.length ? [...ritmo].sort((a, b) => a - b)[Math.floor(ritmo.length / 2)] : 0;
+      const alRitmo = ref > 0 && Math.abs(intervalo / ref - 1) < 0.2;
+      const corto = dur <= DURACION_MAX, aTiempo = intervalo >= separacionMinima();
+      if (corto && aTiempo && (!perturbado || alRitmo)) {
+        if (ultimoPulso > 0 && intervalo < 120000) { ritmo.push(intervalo); if (ritmo.length > 5) ritmo.shift(); }
+        ultimoPulso = tOn; onPulso(tOn);
+      } else {
+        // Un destello descartado no debe cambiar la referencia de brillo del LED
+        if (t - tOn <= DURACION_MAX) base = baseAntes;
+        if (picoAntes - base >= CONTRASTE_MIN) pico = picoAntes;
+        pulsoIgnorado(!corto || perturbado ? "cambio de luz" : "llegó demasiado pronto");
+      }
+    }
   }
 
   historial.push({ v, on: ledOn });
@@ -863,19 +942,33 @@ function procesarCuadro(t, mediaTime) {
   dibujar(umbralOn, contraste);
 
   const visto = contraste >= CONTRASTE_MIN;
-  const estado = visto ? (midiendo ? "mid" : "ok") : "busca";
+  const estado = (visto ? (midiendo ? "mid" : "ok") : "busca") + (t < avisoIgnorado ? "!" : "");
   if (estado !== ultimoEstado) {
     ultimoEstado = estado;
     const el = $("estadoLed");
-    el.innerHTML = estado === "busca"
-      ? ICO_RUEDA + "Buscando el LED… acercá el celular o achicá el recuadro"
-      : (estado === "mid" ? ICO_RUEDA + "Midiendo… no muevas el celular" : ICO_OK + "LED detectado · listo para medir");
-    el.style.color = estado === "busca" ? "var(--ambar)" : "var(--verde)";
+    if (estado.endsWith("!")) {
+      el.innerHTML = ICO_RUEDA + `Destello ignorado (${ultimoMotivo})${ignorados > 1 ? " · " + ignorados + " en total" : ""}`;
+      el.style.color = "var(--ambar)";
+    } else {
+      el.innerHTML = estado === "busca"
+        ? ICO_RUEDA + "Buscando el LED… acercá el celular o achicá el recuadro"
+        : (estado === "mid" ? ICO_RUEDA + "Midiendo… no muevas el celular" : ICO_OK + "LED detectado · listo para medir");
+      el.style.color = estado === "busca" ? "var(--ambar)" : "var(--verde)";
+    }
   }
 
   if (midiendo && pulsosT.length > 0) {
     $("liveT").textContent = ((t - pulsosT[0]) / 1000).toFixed(1) + " s";
   }
+}
+
+let ultimoMotivo = "";
+function pulsoIgnorado(motivo) {
+  ignorados++; ultimoMotivo = motivo;
+  avisoIgnorado = performance.now() + 1500;
+  const box = $("camBox");
+  box.classList.add("ignorado");
+  setTimeout(() => box.classList.remove("ignorado"), 200);
 }
 
 function onPulso(t) {
@@ -909,7 +1002,7 @@ function iniciarMedicion() {
   if (!(N >= 1) || !Number.isInteger(N)) { avisar("Poné una cantidad entera de pulsos a medir (por ejemplo 10)."); return; }
   if (!(K > 0)) { avisar("Ingresá la constante del medidor."); return; }
   if (r.error) { avisar(r.error); return; }
-  objetivo = N; pulsosT = []; midiendo = true; ultimoEstado = "";
+  objetivo = N; pulsosT = []; midiendo = true; ultimoEstado = ""; ignorados = 0;
   $("liveN").textContent = `0/${objetivo}`;
   $("liveT").textContent = "0.0 s";
   $("liveE").textContent = "–";
@@ -971,7 +1064,7 @@ function dibujar(umbral, contraste) {
 
 // Funciones usadas desde los botones
 Object.assign(window, { elegirTipo, cambiarTipo, toggleEquilibrado, sincronizar, modo, toggleTimer, resetTimer,
-  calcularManual, toggleCamara, ajustarBox, toggleMedicion, tocarCamara, cerrarResultado, decidir });
+  calcularManual, toggleCamara, ajustarBox, toggleMedicion, tocarCamara, cerrarResultado, decidir, colorLed });
 }
 </script>
 </body>
