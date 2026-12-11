@@ -260,6 +260,7 @@ button,input{font:inherit;color:inherit}
 .lbl-mini{font-size:13px;font-weight:600;color:var(--carbon)}
 #grafico{width:100%;height:64px;background:#0f0f11;border-radius:12px;display:block;margin-top:8px}
 .seg-mini{margin-bottom:10px}.seg-mini button{height:36px;font-size:14px}
+.diag{font-size:11px;color:var(--gris);text-align:center;margin:2px 0 0;font-variant-numeric:tabular-nums}
 .tip{font-size:13px;color:var(--gris);background:var(--fondo);border-radius:10px;padding:8px 10px;margin:8px 0 12px;line-height:1.4}
 .cam-box.ignorado{border-color:#9a9b9e;background:rgba(255,255,255,.12)}
 .estado{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:14px;margin:10px 0 4px}
@@ -418,7 +419,8 @@ body.con-barra .wrap{padding-bottom:170px}
           <input type="range" class="rango" id="tamBox" min="6" max="40" value="16" oninput="ajustarBox()">
           <canvas id="grafico"></canvas>
           <p class="estado" id="estadoLed"><svg class="ico rodando"><use href="#rueda"/></svg>Buscando el LED…</p>
-          <p class="tip">Para evitar falsos pulsos: achicá el recuadro hasta que quede solo el LED y hacé sombra con la mano, o apoyá un tubo oscuro (por ejemplo un rollo de cartón) entre el celular y el LED.</p>
+          <p class="diag" id="diag"></p>
+          <p class="tip">Si el LED no se detecta, probá con "Otro color". Para evitar falsos pulsos: achicá el recuadro hasta que quede solo el LED y hacé sombra con la mano, o apoyá un tubo oscuro (por ejemplo un rollo de cartón) entre el celular y el LED.</p>
         </div>
 
         <button type="button" class="btn btn-dark" id="btnCam" onclick="toggleCamara()">Activar cámara</button>
@@ -760,6 +762,7 @@ let base = null, pico = null, ledOn = false, ultimoPulso = -1e9, lastMediaTime =
 let picoAntes = 0, baseAntes = 0, tOn = 0, perturbado = false, entornoProm = null, ignorados = 0, avisoIgnorado = 0;
 const ritmo = [];   // últimos intervalos entre pulsos aceptados (ms)
 let ledColor = "rojo";
+let modoCuadros = "", diagT = [], diagUlt = 0, diagContraste = 0;
 try { ledColor = localStorage.getItem("rowing_led_color") || "rojo"; } catch (e) {}
 const historial = [];
 const lienzo = document.createElement("canvas");
@@ -779,7 +782,7 @@ async function toggleCamara() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
     });
   } catch (e) {
     stream = null;
@@ -787,14 +790,6 @@ async function toggleCamara() {
     return;
   }
   track = stream.getVideoTracks()[0];
-  // Si el celular lo permite, bajamos la exposición: el fondo se oscurece y el LED resalta
-  try {
-    const c = track.getCapabilities ? track.getCapabilities() : {};
-    if (c.exposureCompensation) {
-      const ec = c.exposureCompensation;
-      await track.applyConstraints({ advanced: [{ exposureCompensation: ec.min + (ec.max - ec.min) * 0.25 }] });
-    }
-  } catch (e) {}
   video.srcObject = stream;
   await video.play().catch(() => {});
   $("camPlaceholder").style.display = "none";
@@ -838,9 +833,11 @@ window.addEventListener("resize", ajustarBox);
 function loop() {
   if (!stream) return;
   if (video.requestVideoFrameCallback) {
-    video.requestVideoFrameCallback((now, meta) => { procesarCuadro(meta.expectedDisplayTime || now, meta.mediaTime); loop(); });
+    modoCuadros = "rVFC";
+    video.requestVideoFrameCallback((now, meta) => { procesarCuadro(meta.expectedDisplayTime || now, meta.presentedFrames); loop(); });
   } else {
-    requestAnimationFrame(now => { procesarCuadro(now, video.currentTime); loop(); });
+    modoCuadros = "rAF";
+    requestAnimationFrame(now => { procesarCuadro(now, null); loop(); });
   }
 }
 
@@ -893,8 +890,9 @@ function separacionMinima() {
 }
 
 function procesarCuadro(t, mediaTime) {
-  if (mediaTime === lastMediaTime) return;   // cuadro repetido
+  if (mediaTime !== null && mediaTime === lastMediaTime) return;   // misma imagen dos veces
   lastMediaTime = mediaTime;
+  diagCuadro(t);
   const m = medirLed();
   if (m === null) return;
   const v = m.s;
@@ -911,6 +909,7 @@ function procesarCuadro(t, mediaTime) {
   if (v < base) base = v; else if (!ledOn) base += (v - base) * 0.01; else if (t - tOn > DURACION_MAX) base += (v - base) * 0.08;
   if (v > pico) pico = v; else pico -= (pico - base) * 0.003;
   const contraste = pico - base;
+  diagContraste = contraste;
   const umbralOn = base + contraste * 0.6, umbralOff = base + contraste * 0.35;
 
   if (!ledOn && contraste >= CONTRASTE_MIN && v > umbralOn) {
@@ -963,6 +962,15 @@ function procesarCuadro(t, mediaTime) {
 }
 
 let ultimoMotivo = "";
+// Línea de diagnóstico: resolución, imágenes por segundo y nivel de señal del LED
+function diagCuadro(t) {
+  diagT.push(t); while (diagT.length && t - diagT[0] > 2000) diagT.shift();
+  if (t - diagUlt < 500) return;
+  diagUlt = t;
+  const fps = diagT.length > 1 ? (diagT.length - 1) * 1000 / (diagT[diagT.length - 1] - diagT[0]) : 0;
+  const s = track && track.getSettings ? track.getSettings() : {};
+  $("diag").textContent = `Cámara ${video.videoWidth}×${video.videoHeight} · ${fps.toFixed(0)} img/s · señal ${diagContraste.toFixed(0)} (mín. ${CONTRASTE_MIN}) · ${ledColor === "rojo" ? "rojo" : "otro color"} · ${modoCuadros}${s.frameRate ? " · pide " + Math.round(s.frameRate) : ""}`;
+}
 function pulsoIgnorado(motivo) {
   ignorados++; ultimoMotivo = motivo;
   avisoIgnorado = performance.now() + 1500;
